@@ -6,6 +6,7 @@ on:
     paths: [.github/workflows/mac-test.yml]
 permissions:
   contents: read
+concurrency: { group: mac-test, cancel-in-progress: true }
 jobs:
   try:
     strategy:
@@ -21,7 +22,8 @@ jobs:
     steps:
       - name: Get it and unpack it
         run: |
-          sw_vers; uname -m; mkdir -p shots
+          sw_vers; uname -m; mkdir -p shots; system_profiler SPDisplaysDataType
+          echo 'import Metal; print("Metal devices:", MTLCopyAllDevices().map { $0.name })' > m.swift; swift m.swift
           for i in 0 1 2 3 4 5 6; do curl -sSfL --retry 3 -o p$i "$FROM/mac-test-piece-$i" & done; wait
           cat p0 p1 p2 p3 p4 p5 p6 > mac.zip; rm p?; echo "$SHA  mac.zip" | shasum -a 256 -c
           ditto -x -k mac.zip /Applications; ls -la /Applications/MortivaneMustDie.app/Contents
@@ -56,7 +58,16 @@ jobs:
           codesign --verify --strict MortivaneMustDie.app; ls -A MortivaneMustDie.app; pkill -f MortivaneMustDie.app || true
       - name: What went wrong, if anything
         if: ${{ always() }}
-        run: ls ~/Library/Logs/DiagnosticReports 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/*ortivane*; do [ -f "$f" ] && head -c 6000 "$f"; done; cat ~/Library/Application\ Support/MortivaneMustDie/logs/godot.log 2>/dev/null | tail -60
-      - uses: actions/upload-artifact@v4
+        run: |
+          for f in ~/Library/Logs/DiagnosticReports/*ortivane*; do [ -f "$f" ] && python3 - "$f" <<'P'
+          import json,sys
+          t=open(sys.argv[1]).read(); r=json.loads(t[t.index('\n'):])
+          print(sys.argv[1], r['procLaunch'], r.get('termination'), r.get('asi'))
+          for x in r['threads'][r['faultingThread']]['frames'][:25]: print('   ', r['usedImages'][x['imageIndex']].get('name'), x.get('symbol'), x['imageOffset'])
+          P
+          done
+          tail -60 ~/Library/Application\ Support/MortivaneMustDie/logs/godot.log || true
+      - name: Pictures, as text
         if: ${{ always() }}
-        with: { name: "shots-${{ matrix.os }}", path: shots }
+        run: |
+          cd shots; for f in $(ls *.png | head -14); do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null && echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
