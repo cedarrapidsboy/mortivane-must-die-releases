@@ -1,0 +1,62 @@
+# Tries the Mac version on real Macs, since the makers have none. It publishes nothing.
+name: Try the Mac version
+on:
+  push:
+    branches: [claude/project-thread-jyptg2]
+    paths: [.github/workflows/mac-test.yml]
+permissions:
+  contents: read
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      FROM: https://git.moosedrive.org/chad/mortivane-must-die-releases/releases/download/transfer-mac-test
+      SHA: 476737ba9b643d87b185253de4ce852c7c7e5715456a5603868bb6109c423e27
+      EXE: Contents/MacOS/Mortivane Must Die! (again)
+    steps:
+      - name: Get it and unpack it
+        run: |
+          sw_vers; uname -m; mkdir -p shots
+          for i in 0 1 2 3 4 5 6; do curl -sSfL --retry 3 -o p$i "$FROM/mac-test-piece-$i" & done; wait
+          cat p0 p1 p2 p3 p4 p5 p6 > mac.zip; rm p?; echo "$SHA  mac.zip" | shasum -a 256 -c
+          ditto -x -k mac.zip /Applications; ls -la /Applications/MortivaneMustDie.app/Contents
+      - name: The signature
+        run: |
+          codesign --verify --deep --strict --verbose=2 /Applications/MortivaneMustDie.app
+          codesign -dvv /Applications/MortivaneMustDie.app 2>&1
+          spctl -a -vv /Applications/MortivaneMustDie.app 2>&1 || echo "(not known to Apple, as expected)"
+      - name: A run without graphics
+        if: ${{ !cancelled() }}
+        run: perl -e 'alarm 420; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" --headless --fixed-fps 60 -- auto runs=1 seed=1 strong 2>&1 | tail -40
+      - name: The real window
+        if: ${{ !cancelled() }}
+        run: |
+          perl -e 'alarm 240; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" --verbose -- auto menus settings preset=Low shots="$PWD/shots" 2>&1 | grep -v "Loading resource" | tail -90
+          ls -la shots
+      - name: A fight, drawn
+        if: ${{ !cancelled() }}
+        run: |
+          for p in Low High; do perl -e 'alarm 200; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" -- place "$PWD/shots/place-$p.png" glade $p boots kinggloop 2>&1 | tail -15; done
+          ls -la shots
+      - name: The updater changes places
+        if: ${{ !cancelled() }}
+        run: |
+          cd /Applications; W=.MortivaneMustDie.app.update; mkdir -p $W/new; cp -R MortivaneMustDie.app/Contents $W/new/
+          echo old > MortivaneMustDie.app/Contents/Resources/old-marker
+          "$W/new/$EXE" --headless -- swap /Applications/MortivaneMustDie.app "$EXE" 999999 1.0.3 > ~/swap.log 2>&1 & 
+          for i in $(seq 60); do sleep 3; [ -f $W/ok ] && break; done
+          sleep 3; screencapture -x "$GITHUB_WORKSPACE/shots/after-update.png" || true
+          cat ~/swap.log; ls -la $W; pgrep -fl Mortivane || true
+          [ -f $W/ok ] && [ ! -f MortivaneMustDie.app/Contents/Resources/old-marker ] && [ -f $W/old/Contents/Resources/old-marker ]
+          codesign --verify --strict MortivaneMustDie.app; ls -A MortivaneMustDie.app; pkill -f MortivaneMustDie.app || true
+      - name: What went wrong, if anything
+        if: ${{ always() }}
+        run: ls ~/Library/Logs/DiagnosticReports 2>/dev/null; for f in ~/Library/Logs/DiagnosticReports/*ortivane*; do [ -f "$f" ] && head -c 6000 "$f"; done; cat ~/Library/Application\ Support/MortivaneMustDie/logs/godot.log 2>/dev/null | tail -60
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with: { name: "shots-${{ matrix.os }}", path: shots }
