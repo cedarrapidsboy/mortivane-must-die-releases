@@ -16,7 +16,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      FROM: https://git.moosedrive.org/chad/mortivane-must-die-releases/releases/download/transfer-mac-test
+      FROM: https://github.com/cedarrapidsboy/mortivane-must-die-releases/releases/download/v1.0.4-mac-test/MortivaneMustDie-mac.zip
       SHA: 476737ba9b643d87b185253de4ce852c7c7e5715456a5603868bb6109c423e27
       EXE: Contents/MacOS/Mortivane Must Die! (again)
     steps:
@@ -24,8 +24,7 @@ jobs:
         run: |
           sw_vers; uname -m; mkdir -p shots; system_profiler SPDisplaysDataType
           echo 'import Metal; print("Metal devices:", MTLCopyAllDevices().map { $0.name })' > m.swift; swift m.swift
-          for i in 0 1 2 3 4 5 6; do curl -sSfL --retry 3 -o p$i "$FROM/mac-test-piece-$i" & done; wait
-          cat p0 p1 p2 p3 p4 p5 p6 > mac.zip; rm p?; echo "$SHA  mac.zip" | shasum -a 256 -c
+          curl -sSfL --retry 3 -o mac.zip "$FROM"; echo "$SHA  mac.zip" | shasum -a 256 -c
           ditto -x -k mac.zip /Applications; ls -la /Applications/MortivaneMustDie.app/Contents
       - name: The signature
         run: |
