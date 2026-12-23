@@ -12,12 +12,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
-      FROM: https://github.com/cedarrapidsboy/mortivane-must-die-releases/releases/download/v1.0.4-mac-test/MortivaneMustDie-mac.zip
-      SHA: 476737ba9b643d87b185253de4ce852c7c7e5715456a5603868bb6109c423e27
+      FROM: https://github.com/cedarrapidsboy/mortivane-must-die-releases/releases/download/v1.0.6/MortivaneMustDie-mac.zip
+      SHA: 8c9153850752b0695ad265c313c3e3880058d69e677065f92b5c262ed4832301
       EXE: Contents/MacOS/Mortivane Must Die! (again)
     steps:
       - name: Get it and unpack it
@@ -31,28 +31,17 @@ jobs:
           codesign --verify --deep --strict --verbose=2 /Applications/MortivaneMustDie.app
           codesign -dvv /Applications/MortivaneMustDie.app 2>&1
           spctl -a -vv /Applications/MortivaneMustDie.app 2>&1 || echo "(not known to Apple, as expected)"
-      - name: Where does it stand still
+      - name: The released game as a player starts it
         if: ${{ !cancelled() }}
         run: |
-          look() {
-            echo "=================== $*"
-            "/Applications/MortivaneMustDie.app/$EXE" --verbose "$@" > out.txt 2>&1 & P=$!
-            for i in $(seq ${T:-70}); do sleep 1; kill -0 $P 2>/dev/null || break; done
-            if kill -0 $P 2>/dev/null; then
-              echo "still going after ${T:-70} s"; ps -o pid,%cpu,time,state -p $P; pgrep -fl MTLCompilerService | head; ps -Ao %cpu,comm | sort -rn | head -5
-              sample $P 5 -file s.txt >/dev/null 2>&1; grep -v "^ *$" s.txt | sed -n '/Call graph/,/Total number/p' | cut -c1-190 | head -60
-              kill -9 $P
-            fi
-            grep -v "Loading resource\|Completed load\|VK_" out.txt | tail -12
-          }
-          look -- place "$PWD/shots/medium.png" glade Medium boots kinggloop
-          T=300 look -- place "$PWD/shots/medium2.png" glade Medium boots kinggloop
-          T=40 look -- place "$PWD/shots/medium3.png" glade Medium boots kinggloop
-          look -- auto hold preset=Low fsr=2
-          look -- auto hold preset=Medium fsr=2
-          look --rendering-driver vulkan -- place "$PWD/shots/medium-vk.png" glade Medium boots kinggloop
-          look --rendering-method mobile -- place "$PWD/shots/medium-mobile.png" glade Medium boots kinggloop
-          ls -la shots
+          D=~/Library/Application\ Support/MortivaneMustDie; S="$D/settings.json"
+          start() { "/Applications/MortivaneMustDie.app/$EXE" > out.txt 2>&1 & P=$!; }
+          say() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print({k:v for k,v in d.items() if k.lower() in ("preset","upscaler","unproven")})' "$S"; }
+          start; for i in $(seq 150); do sleep 1; kill -0 $P || break; [ -f "$S" ] && say | grep -q "'unproven': False" && break; done
+          echo "first start: $i s"; say; sleep 25; screencapture -x shots/1-first.png; kill -9 $P; cat out.txt | tail -5
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); d["preset"]="medium"; d["upscaler"]="fsr2"; json.dump(d,open(sys.argv[1],"w"))' "$S"
+          start; sleep 12; echo "closed by force while loading Medium:"; kill -9 $P; say
+          start; sleep 60; echo "the start after that:"; say; screencapture -x shots/2-after.png; kill -9 $P; tail -5 out.txt
       - name: What went wrong, if anything
         if: ${{ always() }}
         run: |
