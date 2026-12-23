@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-14, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -37,15 +37,17 @@ jobs:
           look() {
             echo "=================== $*"
             "/Applications/MortivaneMustDie.app/$EXE" --verbose "$@" > out.txt 2>&1 & P=$!
-            for i in $(seq 70); do sleep 1; kill -0 $P 2>/dev/null || break; done
+            for i in $(seq ${T:-70}); do sleep 1; kill -0 $P 2>/dev/null || break; done
             if kill -0 $P 2>/dev/null; then
-              echo "still going after 70 s"; ps -o pid,%cpu,time,state -p $P; pgrep -fl MTLCompilerService | head; ps -Ao %cpu,comm | sort -rn | head -5
+              echo "still going after ${T:-70} s"; ps -o pid,%cpu,time,state -p $P; pgrep -fl MTLCompilerService | head; ps -Ao %cpu,comm | sort -rn | head -5
               sample $P 5 -file s.txt >/dev/null 2>&1; grep -v "^ *$" s.txt | sed -n '/Call graph/,/Total number/p' | cut -c1-190 | head -60
               kill -9 $P
             fi
             grep -v "Loading resource\|Completed load\|VK_" out.txt | tail -12
           }
           look -- place "$PWD/shots/medium.png" glade Medium boots kinggloop
+          T=300 look -- place "$PWD/shots/medium2.png" glade Medium boots kinggloop
+          T=40 look -- place "$PWD/shots/medium3.png" glade Medium boots kinggloop
           look -- auto hold preset=Low fsr=2
           look -- auto hold preset=Medium fsr=2
           look --rendering-driver vulkan -- place "$PWD/shots/medium-vk.png" glade Medium boots kinggloop
