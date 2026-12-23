@@ -32,16 +32,26 @@ jobs:
           codesign --verify --deep --strict --verbose=2 /Applications/MortivaneMustDie.app
           codesign -dvv /Applications/MortivaneMustDie.app 2>&1
           spctl -a -vv /Applications/MortivaneMustDie.app 2>&1 || echo "(not known to Apple, as expected)"
-      - name: A played run in the window, with pictures
+      - name: Where does it stand still
         if: ${{ !cancelled() }}
         run: |
-          perl -e 'alarm 200; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" -- auto runs=1 seed=3 until=3 preset=Low shots="$PWD/shots" 2>&1 | grep -v "^AUTO COVERED" | tail -15; ls -la shots
-      - name: Medium, and the speed
-        if: ${{ !cancelled() }}
-        run: |
-          perl -e 'alarm 120; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" -- place "$PWD/shots/a-medium.jpg.png" glade Medium boots kinggloop 2>&1 | tail -12
-          for p in Low Medium; do perl -e 'alarm 100; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" -- auto hold preset=$p 2>&1 | tail -8; done
-          perl -e 'alarm 100; exec @ARGV' "/Applications/MortivaneMustDie.app/$EXE" -- auto hold preset=Low fsr=2 2>&1 | tail -8
+          look() {
+            echo "=================== $*"
+            "/Applications/MortivaneMustDie.app/$EXE" --verbose "$@" > out.txt 2>&1 & P=$!
+            for i in $(seq 70); do sleep 1; kill -0 $P 2>/dev/null || break; done
+            if kill -0 $P 2>/dev/null; then
+              echo "still going after 70 s"; ps -o pid,%cpu,time,state -p $P; pgrep -fl MTLCompilerService | head; ps -Ao %cpu,comm | sort -rn | head -5
+              sample $P 5 -file s.txt >/dev/null 2>&1; grep -v "^ *$" s.txt | sed -n '/Call graph/,/Total number/p' | cut -c1-190 | head -60
+              kill -9 $P
+            fi
+            grep -v "Loading resource\|Completed load\|VK_" out.txt | tail -12
+          }
+          look -- place "$PWD/shots/medium.png" glade Medium boots kinggloop
+          look -- auto hold preset=Low fsr=2
+          look -- auto hold preset=Medium fsr=2
+          look --rendering-driver vulkan -- place "$PWD/shots/medium-vk.png" glade Medium boots kinggloop
+          look --rendering-method mobile -- place "$PWD/shots/medium-mobile.png" glade Medium boots kinggloop
+          ls -la shots
       - name: What went wrong, if anything
         if: ${{ always() }}
         run: |
@@ -56,4 +66,4 @@ jobs:
       - name: Pictures, as text
         if: ${{ always() }}
         run: |
-          cd shots; for f in $(ls -S *.png *.jpg | head -12); do sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null && echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
+          cd shots; for f in $(ls | head -12); do sips -Z 900 -s format jpeg -s formatOptions 60 "$f" --out s.jpg >/dev/null && echo "PIC $f $(base64 -i s.jpg | tr -d '\n')"; done
